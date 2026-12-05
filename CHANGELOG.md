@@ -1,3 +1,9 @@
+## 1.0.0-dev.1 (2026-12-05)
+
+### ✨ New Features
+
+* Yandex VoT and Enhanced Keyword Content Filter ([aa6a528](https://github.com/sk1nnnny/morphe-patche/commit/aa6a52872ada4ce80edd7829b822a436292a30aa))
+
 ## [1.0.8-dev.6](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.8-dev.5...v1.0.8-dev.6) (2026-12-04)
 
 ### 🐛 Bug Fixes
