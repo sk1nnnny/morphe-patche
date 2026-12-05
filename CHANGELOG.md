@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.0...v1.1.0) (2026-12-05)
+
+### ✨ New Features
+
+* add match log retention setting and fix comment filtering ([b83ace8](https://github.com/sk1nnnny/morphe-patche/commit/b83ace859ae2e9191657450285030d3574d34671))
+
 ## 1.0.0 (2026-12-05)
 
 ### ✨ New Features
