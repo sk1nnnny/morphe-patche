@@ -220,6 +220,7 @@ private val enhancedKeywordContentFilterResourcePatch = resourcePatch {
             switchPreference("morphe_hide_keyword_content_use_and_operator", summary = true),
             switchPreference("morphe_hide_keyword_content_use_regex", summary = true),
             switchPreference("morphe_hide_keyword_content_case_sensitive", summary = true),
+            listPreference("morphe_hide_keyword_content_log_retention"),
             switchPreference("morphe_hide_keyword_content_debug", summary = true),
             afterKey = "morphe_hide_keyword_content_subscriptions",
             screenKey = "morphe_hide_keyword_content_screen",
