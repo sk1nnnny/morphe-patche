@@ -66,7 +66,7 @@ public class YandexVoiceOverTranslationBottomSheet {
                 existing.dismiss();
             }
 
-            final int bgColor = ThemeUtils.getDialogBackgroundColor();
+            final int bgColor = ThemeUtils.ThemeUtils.getDialogBackgroundColor();
             final int fgColor = ThemeUtils.getAppForegroundColor();
 
             // Create main layout.
@@ -479,7 +479,7 @@ public class YandexVoiceOverTranslationBottomSheet {
      * without depending on upstream CustomPlaybackSpeedPatch internals.
      */
     private static int getAdjustedBackgroundColor(boolean isSelected) {
-        final int baseColor = getDialogBackgroundColor();
+        final int baseColor = ThemeUtils.getDialogBackgroundColor();
         final int alpha = Color.alpha(baseColor);
         final int r = Color.red(baseColor);
         final int g = Color.green(baseColor);

@@ -52,3 +52,15 @@ configure<ApplicationExtension> {
         minSdk = 26
     }
 }
+
+val compileLithoStubs by tasks.registering(JavaCompile::class) {
+    source = fileTree("litho-stub")
+    classpath = files(androidComponents.sdkComponents.bootClasspath)
+    destinationDirectory.set(layout.buildDirectory.dir("litho-stub-classes"))
+    sourceCompatibility = JavaVersion.VERSION_17.toString()
+    targetCompatibility = JavaVersion.VERSION_17.toString()
+}
+
+dependencies {
+    compileOnly(files(compileLithoStubs.map { it.destinationDirectory }))
+}
