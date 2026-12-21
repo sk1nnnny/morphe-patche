@@ -3696,6 +3696,12 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
     private record SavedRelatedItemLayout(
             int width,
             int height,
+            int minWidth,
+            int minHeight,
+            int padLeft,
+            int padTop,
+            int padRight,
+            int padBottom,
             int leftMargin,
             int topMargin,
             int rightMargin,
@@ -3708,7 +3714,8 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
     private record RelatedItemCheckState(
             int rulesVersion,
             boolean debugMode,
-            int textHash
+            int textHash,
+            boolean matched
     ) {}
 
     private static int getRelatedEndscreenResultsId() {
@@ -3861,9 +3868,11 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
             RelatedItemCheckState prev = relatedItemCheckStates.get(child);
             if (prev != null && prev.rulesVersion == rulesVer
                     && prev.debugMode == debugMode && prev.textHash == textHash) {
+                if (prev.matched && !debugMode && collapseRelatedOverlayItem(child)) {
+                    needsRelayout = true;
+                }
                 continue;
             }
-            relatedItemCheckStates.put(child, new RelatedItemCheckState(rulesVer, debugMode, textHash));
 
             KeywordRule matchedRule = null;
             List<MatchDetails> matchedClauses = null;
@@ -3877,7 +3886,10 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
                 }
             }
 
-            if (matchedRule != null && matchedClauses != null) {
+            boolean isMatched = matchedRule != null && matchedClauses != null;
+            relatedItemCheckStates.put(child, new RelatedItemCheckState(rulesVer, debugMode, textHash, isMatched));
+
+            if (isMatched) {
                 MatchDetails primary = matchedClauses.get(0);
                 String titleText = texts.get(0);
                 String authorText = texts.size() > 1 ? texts.get(1) : null;
@@ -3961,11 +3973,25 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
                 e = mlp.getMarginEnd();
             }
             savedRelatedItemLayouts.put(child, new SavedRelatedItemLayout(
-                    lp.width, lp.height, l, t, r, b, s, e, child.getVisibility()));
+                    lp.width, lp.height,
+                    child.getMinimumWidth(), child.getMinimumHeight(),
+                    child.getPaddingLeft(), child.getPaddingTop(),
+                    child.getPaddingRight(), child.getPaddingBottom(),
+                    l, t, r, b, s, e, child.getVisibility()));
         }
         boolean changed = false;
         if (child.getVisibility() != View.GONE) {
             child.setVisibility(View.GONE);
+            changed = true;
+        }
+        if (child.getMinimumWidth() != 0 || child.getMinimumHeight() != 0) {
+            child.setMinimumWidth(0);
+            child.setMinimumHeight(0);
+            changed = true;
+        }
+        if (child.getPaddingLeft() != 0 || child.getPaddingTop() != 0
+                || child.getPaddingRight() != 0 || child.getPaddingBottom() != 0) {
+            child.setPadding(0, 0, 0, 0);
             changed = true;
         }
         if (lp.width != 0 || lp.height != 0) {
@@ -3983,6 +4009,7 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
         }
         if (changed) {
             child.setLayoutParams(lp);
+            child.forceLayout();
         }
         return changed;
     }
@@ -3992,6 +4019,9 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
         if (saved == null) {
             return false;
         }
+        child.setMinimumWidth(saved.minWidth);
+        child.setMinimumHeight(saved.minHeight);
+        child.setPadding(saved.padLeft, saved.padTop, saved.padRight, saved.padBottom);
         ViewGroup.LayoutParams lp = child.getLayoutParams();
         if (lp != null) {
             lp.width = saved.width;
@@ -4016,6 +4046,10 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
         rv.post(() -> {
             pendingRelatedRvRelayout.remove(rv);
             if (rv.isAttachedToWindow()) {
+                try {
+                    rv.getClass().getMethod("invalidateItemDecorations").invoke(rv);
+                } catch (Exception ignored) {
+                }
                 rv.requestLayout();
             }
         });

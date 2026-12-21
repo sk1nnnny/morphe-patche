@@ -141,8 +141,8 @@ public final class EnhancedKeywordStatsHelper {
             final int chipSelectedText = isDark ? 0xFF0F0F0F : 0xFFFFFFFF;
             final int dividerColor = isDark ? 0x1FFFFFFF : 0x14000000;
 
-            SheetBottomDialog.DraggableLinearLayout mainLayout =
-                    SheetBottomDialog.createMainLayout(context, bgColor);
+            LinearLayout mainLayout =
+                    SheetBottomDialog.createMainLayout(context);
 
                         TextView titleView = new TextView(context);
             titleView.setText(str("morphe_hide_keyword_log_title"));
@@ -173,7 +173,7 @@ public final class EnhancedKeywordStatsHelper {
                         ViewGroup.LayoutParams.MATCH_PARENT, Dim.dp40));
                 mainLayout.addView(footer);
 
-                SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, 200);
+                SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
                 dialogHolder[0] = dialog;
                 dialog.show();
                 return;
@@ -317,7 +317,7 @@ public final class EnhancedKeywordStatsHelper {
             footer.addView(okBtn, btnLp3);
             mainLayout.addView(footer);
 
-            SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout, 200);
+            SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, mainLayout);
             dialogHolder[0] = dialog;
             dialog.show();
         } catch (Exception ex) {
@@ -716,8 +716,8 @@ public final class EnhancedKeywordStatsHelper {
                                                int chipBgColor, int chipSelectedBg,
                                                int chipSelectedText, int dividerColor, boolean isRu) {
         ExportOptions saved = loadExportOptions(context);
-        SheetBottomDialog.DraggableLinearLayout layout =
-                SheetBottomDialog.createMainLayout(context, bgColor);
+        LinearLayout layout =
+                SheetBottomDialog.createMainLayout(context);
 
         TextView header = new TextView(context);
         header.setText(isRu ? "Что копировать" : "Fields to export");
@@ -800,7 +800,7 @@ public final class EnhancedKeywordStatsHelper {
         footer.addView(doCopyBtn, lp2);
         layout.addView(footer);
 
-        SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, layout, 180);
+        SheetBottomDialog.SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, layout);
         exportDialogHolder[0] = dialog;
         dialog.show();
     }

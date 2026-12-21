@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: MorpheApp/morphe-patches
-          ref: 49488bb3cdfca4b87a72edac553f19eec1c5bf82
+          ref: dev
           path: morphe-patches
 
       - name: Checkout morphe-patcher
