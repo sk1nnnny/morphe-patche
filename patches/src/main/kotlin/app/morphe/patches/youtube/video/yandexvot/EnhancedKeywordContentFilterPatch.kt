@@ -76,6 +76,35 @@ private val enhancedKeywordContentFilterBytecodePatch = bytecodePatch {
     finalize {
         registerAddOn("$ENHANCED_KEYWORD_FILTER_CLASS->registerAddOn()V")
 
+        // 0. Hook RecyclerView.onLayout to filter native fullscreen related videos overlay items
+        listOf(
+            "Landroid/support/v7/widget/RecyclerView;",
+            "Landroidx/recyclerview/widget/RecyclerView;"
+        ).forEach { rvClassName ->
+            mutableClassDefByOrNull(rvClassName)?.methods
+                ?.firstOrNull {
+                    it.name == "onLayout" &&
+                            it.returnType == "V" &&
+                            it.parameters.size == 5 &&
+                            it.parameters[0].type == "Z" &&
+                            it.parameters[1].type == "I" &&
+                            it.parameters[2].type == "I" &&
+                            it.parameters[3].type == "I" &&
+                            it.parameters[4].type == "I"
+                }?.apply {
+                    val returnIndices = implementation!!.instructions.withIndex()
+                        .filter { it.value.opcode == Opcode.RETURN_VOID }
+                        .map { it.index }
+                        .reversed()
+                    returnIndices.forEach { index ->
+                        addInstruction(
+                            index,
+                            "invoke-static { p0 }, $ENHANCED_KEYWORD_FILTER_CLASS->onRecyclerViewLayout(Landroid/view/ViewGroup;)V"
+                        )
+                    }
+                }
+        }
+
         // 1. Replace stock KeywordContentFilter with EnhancedKeywordContentFilter in LithoFilterPatch
         mutableClassDefByOrNull(LITHO_FILTER_PATCH_CLASS)?.methods
             ?.firstOrNull { it.name == "<clinit>" }

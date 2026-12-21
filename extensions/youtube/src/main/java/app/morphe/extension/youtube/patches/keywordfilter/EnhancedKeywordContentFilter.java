@@ -67,6 +67,7 @@ import android.widget.FrameLayout;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -3682,6 +3683,345 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
             Logger.printException(() -> "EnhancedKeywordContentFilter.onComponentHostLayout failure", ex);
         }
     }
+
+    // region Fullscreen Related Videos Overlay (native RecyclerView) filtering
+
+    private static volatile int idRelatedEndscreenResults = Integer.MIN_VALUE;
+    private static final Map<ViewGroup, Boolean> relatedOverlayRvCache = new WeakHashMap<>();
+    private static final Map<ViewGroup, Boolean> hookedRelatedOverlayRvs = new WeakHashMap<>();
+    private static final Map<ViewGroup, Boolean> pendingRelatedRvRelayout = new WeakHashMap<>();
+    private static final Map<View, SavedRelatedItemLayout> savedRelatedItemLayouts = new WeakHashMap<>();
+    private static final Map<View, RelatedItemCheckState> relatedItemCheckStates = new WeakHashMap<>();
+
+    private record SavedRelatedItemLayout(
+            int width,
+            int height,
+            int leftMargin,
+            int topMargin,
+            int rightMargin,
+            int bottomMargin,
+            int startMargin,
+            int endMargin,
+            int visibility
+    ) {}
+
+    private record RelatedItemCheckState(
+            int rulesVersion,
+            boolean debugMode,
+            int textHash
+    ) {}
+
+    private static int getRelatedEndscreenResultsId() {
+        int id = idRelatedEndscreenResults;
+        if (id == Integer.MIN_VALUE) {
+            id = ResourceUtils.getIdentifier(ResourceType.ID, "related_endscreen_results");
+            idRelatedEndscreenResults = id;
+        }
+        return id;
+    }
+
+    /**
+     * Injection point called at the end of {@code RecyclerView.onLayout}.
+     * Filters video cards in YouTube's native fullscreen related videos overlay
+     * ({@code related_endscreen_results}), which is rendered by a native RecyclerView
+     * rather than Litho elements.
+     */
+    public static void onRecyclerViewLayout(@Nullable ViewGroup recyclerView) {
+        if (recyclerView == null) {
+            return;
+        }
+        try {
+            if (!PlayerType.getCurrent().isMaximizedOrFullscreen()) {
+                return;
+            }
+            if (!isFullscreenRelatedRecyclerView(recyclerView)) {
+                return;
+            }
+            ensureRelatedOverlayListeners(recyclerView);
+            filterRelatedOverlayRecyclerView(recyclerView);
+        } catch (Exception ex) {
+            Logger.printException(() -> "EnhancedKeywordContentFilter.onRecyclerViewLayout failure", ex);
+        }
+    }
+
+    private static boolean isFullscreenRelatedRecyclerView(ViewGroup rv) {
+        Boolean cached = relatedOverlayRvCache.get(rv);
+        if (cached != null) {
+            return cached;
+        }
+
+        boolean matched = false;
+        int targetId = getRelatedEndscreenResultsId();
+        View current = rv;
+        for (int depth = 0; depth < 5 && current != null; depth++) {
+            int vid = current.getId();
+            if (targetId != 0 && vid == targetId) {
+                matched = true;
+                break;
+            }
+            if (vid != View.NO_ID && vid != 0) {
+                try {
+                    String entryName = current.getResources().getResourceEntryName(vid);
+                    if (entryName != null) {
+                        String lower = entryName.toLowerCase(Locale.ROOT);
+                        if (lower.contains("comments") || lower.contains("engagement_panel")) {
+                            matched = false;
+                            break;
+                        }
+                        if (lower.contains("related_endscreen")
+                                || lower.contains("fullscreen_related")
+                                || lower.contains("autonav_related")
+                                || (lower.contains("related_video") && !lower.contains("watch_next"))) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            ViewParent p = current.getParent();
+            current = (p instanceof View v) ? v : null;
+        }
+
+        relatedOverlayRvCache.put(rv, matched);
+        return matched;
+    }
+
+    private static void ensureRelatedOverlayListeners(ViewGroup rv) {
+        if (Boolean.TRUE.equals(hookedRelatedOverlayRvs.get(rv))) {
+            return;
+        }
+        hookedRelatedOverlayRvs.put(rv, Boolean.TRUE);
+        final WeakReference<ViewGroup> rvRef = new WeakReference<>(rv);
+        try {
+            rv.getViewTreeObserver().addOnScrollChangedListener(() -> {
+                ViewGroup target = rvRef.get();
+                if (target != null && target.isAttachedToWindow() && target.isShown()
+                        && PlayerType.getCurrent().isMaximizedOrFullscreen()) {
+                    try {
+                        filterRelatedOverlayRecyclerView(target);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        } catch (Exception ignored) {
+        }
+        rv.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            ViewGroup target = rvRef.get();
+            if (target != null && target.isAttachedToWindow()
+                    && PlayerType.getCurrent().isMaximizedOrFullscreen()) {
+                try {
+                    filterRelatedOverlayRecyclerView(target);
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    private static void filterRelatedOverlayRecyclerView(ViewGroup rv) {
+        EnhancedKeywordContentFilter filter = instance;
+        if (filter == null) {
+            return;
+        }
+        filter.reparseIfNeeded();
+
+        final boolean enabled = KeywordFilterSettings.HIDE_KEYWORD_CONTENT_HOME.get();
+        final List<KeywordRule> rules = filter.parsedRules;
+        final boolean debugMode = KeywordFilterSettings.HIDE_KEYWORD_CONTENT_DEBUG.get();
+        final int rulesVer = filter.currentRulesVersion;
+        final int childCount = rv.getChildCount();
+
+        if (!enabled || rules.isEmpty()) {
+            boolean restoredAny = false;
+            for (int i = 0; i < childCount; i++) {
+                View child = rv.getChildAt(i);
+                if (child != null && restoreRelatedOverlayItem(child)) {
+                    restoredAny = true;
+                }
+            }
+            if (restoredAny) {
+                scheduleRelatedOverlayRelayout(rv);
+            }
+            return;
+        }
+
+        boolean needsRelayout = false;
+        for (int i = 0; i < childCount; i++) {
+            View child = rv.getChildAt(i);
+            if (child == null) continue;
+
+            List<String> texts = new ArrayList<>(4);
+            Set<String> seen = new HashSet<>(4);
+            collectNativeViewTexts(child, texts, seen, 0);
+            if (texts.isEmpty()) {
+                continue;
+            }
+
+            int textHash = texts.hashCode();
+            RelatedItemCheckState prev = relatedItemCheckStates.get(child);
+            if (prev != null && prev.rulesVersion == rulesVer
+                    && prev.debugMode == debugMode && prev.textHash == textHash) {
+                continue;
+            }
+            relatedItemCheckStates.put(child, new RelatedItemCheckState(rulesVer, debugMode, textHash));
+
+            KeywordRule matchedRule = null;
+            List<MatchDetails> matchedClauses = null;
+            for (int r = 0, rSize = rules.size(); r < rSize; r++) {
+                KeywordRule rule = rules.get(r);
+                List<MatchDetails> details = rule.matchAcrossTexts(texts);
+                if (details != null && !details.isEmpty()) {
+                    matchedRule = rule;
+                    matchedClauses = details;
+                    break;
+                }
+            }
+
+            if (matchedRule != null && matchedClauses != null) {
+                MatchDetails primary = matchedClauses.get(0);
+                String titleText = texts.get(0);
+                String authorText = texts.size() > 1 ? texts.get(1) : null;
+                if (authorText != null && isNonAuthorMetadata(authorText)) {
+                    authorText = null;
+                }
+
+                recordMatchLog(Source.HOME, primary.matchedWord(), titleText,
+                        matchedRule.displayRule, null, debugMode, authorText, null);
+
+                if (debugMode) {
+                    if (restoreRelatedOverlayItem(child)) {
+                        needsRelayout = true;
+                    }
+                    child.setAlpha(0.28f);
+                } else {
+                    filter.recordHide(Source.HOME, null, titleText);
+                    if (collapseRelatedOverlayItem(child)) {
+                        needsRelayout = true;
+                    }
+                }
+            } else {
+                if (restoreRelatedOverlayItem(child)) {
+                    needsRelayout = true;
+                } else if (child.getAlpha() < 0.99f) {
+                    child.setAlpha(1.0f);
+                }
+            }
+        }
+
+        if (needsRelayout) {
+            scheduleRelatedOverlayRelayout(rv);
+        }
+    }
+
+    private static void collectNativeViewTexts(View view, List<String> out, Set<String> seen, int depth) {
+        if (view == null || depth > 8) return;
+        if (view instanceof TextView tv) {
+            CharSequence cs = tv.getText();
+            if (cs != null && cs.length() > 0) {
+                addFilteredUserText(cs.toString(), null, out, seen);
+            }
+        } else if (view instanceof ComponentHost host) {
+            TextContent tc = host.getTextContent();
+            if (tc != null) {
+                for (CharSequence item : tc.getTextItems()) {
+                    if (item != null && item.length() > 0) {
+                        addFilteredUserText(item.toString(), null, out, seen);
+                    }
+                }
+            }
+        }
+        CharSequence cd = view.getContentDescription();
+        if (cd != null && cd.length() > 0) {
+            addFilteredUserText(cd.toString(), null, out, seen);
+        }
+        if (view instanceof ViewGroup vg) {
+            for (int i = 0, count = vg.getChildCount(); i < count; i++) {
+                collectNativeViewTexts(vg.getChildAt(i), out, seen, depth + 1);
+            }
+        }
+    }
+
+    private static boolean collapseRelatedOverlayItem(View child) {
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        if (lp == null) {
+            if (child.getVisibility() != View.GONE) {
+                child.setVisibility(View.GONE);
+                return true;
+            }
+            return false;
+        }
+        if (!savedRelatedItemLayouts.containsKey(child)) {
+            int l = 0, t = 0, r = 0, b = 0, s = 0, e = 0;
+            if (lp instanceof ViewGroup.MarginLayoutParams mlp) {
+                l = mlp.leftMargin;
+                t = mlp.topMargin;
+                r = mlp.rightMargin;
+                b = mlp.bottomMargin;
+                s = mlp.getMarginStart();
+                e = mlp.getMarginEnd();
+            }
+            savedRelatedItemLayouts.put(child, new SavedRelatedItemLayout(
+                    lp.width, lp.height, l, t, r, b, s, e, child.getVisibility()));
+        }
+        boolean changed = false;
+        if (child.getVisibility() != View.GONE) {
+            child.setVisibility(View.GONE);
+            changed = true;
+        }
+        if (lp.width != 0 || lp.height != 0) {
+            lp.width = 0;
+            lp.height = 0;
+            changed = true;
+        }
+        if (lp instanceof ViewGroup.MarginLayoutParams mlp) {
+            if (mlp.leftMargin != 0 || mlp.topMargin != 0 || mlp.rightMargin != 0 || mlp.bottomMargin != 0) {
+                mlp.setMargins(0, 0, 0, 0);
+                mlp.setMarginStart(0);
+                mlp.setMarginEnd(0);
+                changed = true;
+            }
+        }
+        if (changed) {
+            child.setLayoutParams(lp);
+        }
+        return changed;
+    }
+
+    private static boolean restoreRelatedOverlayItem(View child) {
+        SavedRelatedItemLayout saved = savedRelatedItemLayouts.remove(child);
+        if (saved == null) {
+            return false;
+        }
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        if (lp != null) {
+            lp.width = saved.width;
+            lp.height = saved.height;
+            if (lp instanceof ViewGroup.MarginLayoutParams mlp) {
+                mlp.setMargins(saved.leftMargin, saved.topMargin, saved.rightMargin, saved.bottomMargin);
+                mlp.setMarginStart(saved.startMargin);
+                mlp.setMarginEnd(saved.endMargin);
+            }
+            child.setLayoutParams(lp);
+        }
+        child.setVisibility(saved.visibility);
+        child.setAlpha(1.0f);
+        return true;
+    }
+
+    private static void scheduleRelatedOverlayRelayout(ViewGroup rv) {
+        if (Boolean.TRUE.equals(pendingRelatedRvRelayout.get(rv))) {
+            return;
+        }
+        pendingRelatedRvRelayout.put(rv, Boolean.TRUE);
+        rv.post(() -> {
+            pendingRelatedRvRelayout.remove(rv);
+            if (rv.isAttachedToWindow()) {
+                rv.requestLayout();
+            }
+        });
+    }
+
+    // endregion
 
     @SuppressLint("ClickableViewAccessibility")
     private static void attachBannerTouchHandlerIfNeeded(ComponentHost host) {
