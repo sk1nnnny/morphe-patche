@@ -1,3 +1,9 @@
+## [1.0.0-dev.2](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* **youtube:** filter fullscreen related videos overlay in Enhanced Keyword Content Filter ([44f408c](https://github.com/sk1nnnny/morphe-patche/commit/44f408c5ed6d04a5efaf958c8be6bb6e1b244f06))
+
 ## 1.0.0-dev.1 (2026-12-05)
 
 ### ✨ New Features
