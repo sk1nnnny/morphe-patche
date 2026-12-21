@@ -66,7 +66,7 @@ public class YandexVoiceOverTranslationBottomSheet {
                 existing.dismiss();
             }
 
-            final int bgColor = ThemeUtils.ThemeUtils.getDialogBackgroundColor();
+            final int bgColor = ThemeUtils.getDialogBackgroundColor();
             final int fgColor = ThemeUtils.getAppForegroundColor();
 
             // Create main layout.
