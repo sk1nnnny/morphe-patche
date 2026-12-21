@@ -3842,8 +3842,13 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
             boolean restoredAny = false;
             for (int i = 0; i < childCount; i++) {
                 View child = rv.getChildAt(i);
-                if (child != null && restoreRelatedOverlayItem(child)) {
-                    restoredAny = true;
+                if (child != null) {
+                    if (child.getTranslationX() != 0f) {
+                        child.setTranslationX(0f);
+                    }
+                    if (restoreRelatedOverlayItem(child)) {
+                        restoredAny = true;
+                    }
                 }
             }
             if (restoredAny) {
@@ -3859,7 +3864,7 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
 
             List<String> texts = new ArrayList<>(4);
             Set<String> seen = new HashSet<>(4);
-            collectNativeViewTexts(child, texts, seen, 0);
+            collectNativeViewTexts(child, texts, seen);
             if (texts.isEmpty()) {
                 continue;
             }
@@ -3920,35 +3925,185 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
             }
         }
 
+        compactRelatedOverlayGaps(rv, debugMode);
+
         if (needsRelayout) {
             scheduleRelatedOverlayRelayout(rv);
         }
     }
 
-    private static void collectNativeViewTexts(View view, List<String> out, Set<String> seen, int depth) {
+    private static boolean isTimestampDurationText(String s) {
+        int len = s.length();
+        if (len < 4 || len > 10) return false;
+        boolean hasColon = false;
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            if (c == ':') {
+                hasColon = true;
+            } else if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return hasColon;
+    }
+
+    private static void collectNativeViewTexts(View root, List<String> out, Set<String> seen) {
+        collectNativeTextViewsOnly(root, out, seen, 0);
+        if (!out.isEmpty()) {
+            return;
+        }
+        // Fallback to contentDescription only if no TextView/Litho text was found,
+        // and strip YouTube's verbose accessibility wrapper ("Play video ... duration: ").
+        List<String> descOut = new ArrayList<>(2);
+        Set<String> descSeen = new HashSet<>(2);
+        collectContentDescriptionsOnly(root, descOut, descSeen, 0);
+        for (String raw : descOut) {
+            String cleaned = cleanAccessibilityVideoDescription(raw);
+            if (!cleaned.isEmpty()) {
+                addFilteredUserText(cleaned, null, out, seen);
+            }
+        }
+    }
+
+    private static void collectNativeTextViewsOnly(View view, List<String> out, Set<String> seen, int depth) {
         if (view == null || depth > 8) return;
         if (view instanceof TextView tv) {
             CharSequence cs = tv.getText();
             if (cs != null && cs.length() > 0) {
-                addFilteredUserText(cs.toString(), null, out, seen);
+                String str = cs.toString().trim();
+                if (!str.isEmpty() && !isTimestampDurationText(str)) {
+                    addFilteredUserText(str, null, out, seen);
+                }
             }
         } else if (view instanceof ComponentHost host) {
             TextContent tc = host.getTextContent();
             if (tc != null) {
                 for (CharSequence item : tc.getTextItems()) {
                     if (item != null && item.length() > 0) {
-                        addFilteredUserText(item.toString(), null, out, seen);
+                        String str = item.toString().trim();
+                        if (!str.isEmpty() && !isTimestampDurationText(str)) {
+                            addFilteredUserText(str, null, out, seen);
+                        }
                     }
                 }
             }
         }
+        if (view instanceof ViewGroup vg) {
+            for (int i = 0, count = vg.getChildCount(); i < count; i++) {
+                collectNativeTextViewsOnly(vg.getChildAt(i), out, seen, depth + 1);
+            }
+        }
+    }
+
+    private static void collectContentDescriptionsOnly(View view, List<String> out, Set<String> seen, int depth) {
+        if (view == null || depth > 6) return;
         CharSequence cd = view.getContentDescription();
         if (cd != null && cd.length() > 0) {
-            addFilteredUserText(cd.toString(), null, out, seen);
+            String str = cd.toString().trim();
+            if (!str.isEmpty() && !isTimestampDurationText(str)) {
+                addFilteredUserText(str, null, out, seen);
+            }
         }
         if (view instanceof ViewGroup vg) {
             for (int i = 0, count = vg.getChildCount(); i < count; i++) {
-                collectNativeViewTexts(vg.getChildAt(i), out, seen, depth + 1);
+                collectContentDescriptionsOnly(vg.getChildAt(i), out, seen, depth + 1);
+            }
+        }
+    }
+
+    private static String cleanAccessibilityVideoDescription(String raw) {
+        String s = raw.trim();
+        int colonIdx = s.indexOf("продолжительность:");
+        if (colonIdx >= 0) {
+            s = s.substring(colonIdx + "продолжительность:".length()).trim();
+        } else {
+            int enIdx = s.toLowerCase(Locale.ROOT).indexOf("duration:");
+            if (enIdx >= 0) {
+                s = s.substring(enIdx + "duration:".length()).trim();
+            }
+        }
+        return s;
+    }
+
+    /**
+     * YouTube's fullscreen related RecyclerView LayoutManager may keep a fixed horizontal slot
+     * for GONE/0px items. Shift subsequent visible cards left via translationX so no blank
+     * gaps remain between visible cards (Android touch dispatch accounts for translationX).
+     */
+    private static void compactRelatedOverlayGaps(ViewGroup rv, boolean debugMode) {
+        int count = rv.getChildCount();
+        if (count == 0) return;
+
+        if (debugMode) {
+            for (int i = 0; i < count; i++) {
+                View c = rv.getChildAt(i);
+                if (c != null && c.getTranslationX() != 0f) {
+                    c.setTranslationX(0f);
+                }
+            }
+            return;
+        }
+
+        List<View> children = new ArrayList<>(count);
+        boolean hasHidden = false;
+        for (int i = 0; i < count; i++) {
+            View c = rv.getChildAt(i);
+            if (c == null) continue;
+            children.add(c);
+            if (c.getVisibility() == View.GONE || savedRelatedItemLayouts.containsKey(c)) {
+                hasHidden = true;
+            }
+        }
+        if (!hasHidden) {
+            for (int i = 0; i < children.size(); i++) {
+                View c = children.get(i);
+                if (c.getTranslationX() != 0f) {
+                    c.setTranslationX(0f);
+                }
+            }
+            return;
+        }
+
+        children.sort((a, b) -> Integer.compare(a.getLeft(), b.getLeft()));
+
+        // Estimate normal inter-card spacing from any two adjacent visible cards.
+        int spacing = Dim.dp(12);
+        for (int i = 0; i < children.size() - 1; i++) {
+            View a = children.get(i);
+            View b = children.get(i + 1);
+            boolean aHidden = a.getVisibility() == View.GONE || savedRelatedItemLayouts.containsKey(a);
+            boolean bHidden = b.getVisibility() == View.GONE || savedRelatedItemLayouts.containsKey(b);
+            if (!aHidden && !bHidden) {
+                int diff = b.getLeft() - a.getRight();
+                if (diff >= 0 && diff <= Dim.dp(32)) {
+                    spacing = diff;
+                    break;
+                }
+            }
+        }
+
+        int nextVisibleLeft = Integer.MIN_VALUE;
+        for (int i = 0; i < children.size(); i++) {
+            View c = children.get(i);
+            boolean hidden = c.getVisibility() == View.GONE || savedRelatedItemLayouts.containsKey(c);
+            if (hidden) {
+                if (c.getTranslationX() != 0f) {
+                    c.setTranslationX(0f);
+                }
+                continue;
+            }
+            if (nextVisibleLeft == Integer.MIN_VALUE) {
+                if (c.getTranslationX() != 0f) {
+                    c.setTranslationX(0f);
+                }
+                nextVisibleLeft = c.getRight() + spacing;
+            } else {
+                int gap = c.getLeft() - nextVisibleLeft;
+                float targetTx = gap > 2 ? -gap : 0f;
+                if (Math.abs(c.getTranslationX() - targetTx) > 0.5f) {
+                    c.setTranslationX(targetTx);
+                }
+                nextVisibleLeft = (int) (c.getRight() + targetTx) + spacing;
             }
         }
     }
@@ -4035,6 +4190,9 @@ public final class EnhancedKeywordContentFilter extends EnhancedBufferPhraseFilt
         }
         child.setVisibility(saved.visibility);
         child.setAlpha(1.0f);
+        if (child.getTranslationX() != 0f) {
+            child.setTranslationX(0f);
+        }
         return true;
     }
 
