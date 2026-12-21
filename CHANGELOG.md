@@ -1,3 +1,5 @@
+## [1.0.0-dev.4](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-21)
+
 ## [1.0.0-dev.3](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-21)
 
 ### 🐛 Bug Fixes

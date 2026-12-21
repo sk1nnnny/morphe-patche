@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T12:00:22",
-  "description": "## [1.0.0-dev.3](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* **youtube:** add compileOnly Litho stubs and replace remaining getDialogBackgroundColor ([c26321e](https://github.com/sk1nnnny/morphe-patche/commit/c26321e2219b444c4e7645656a845d5f2fba0729))\n* **youtube:** migrate to Morphe 2.6.0 APIs and collapse fullscreen related item gaps ([f9fddd7](https://github.com/sk1nnnny/morphe-patche/commit/f9fddd7afc69153c1e8918d86728c573eb1c1dcc))",
-  "download_url": "https://github.com/sk1nnnny/morphe-patche/releases/download/v1.0.0-dev.3/patches-1.0.0-dev.3.mpp",
+  "created_at": "2026-12-21T12:25:41",
+  "description": "## [1.0.0-dev.4](https://github.com/sk1nnnny/morphe-patche/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-21)",
+  "download_url": "https://github.com/sk1nnnny/morphe-patche/releases/download/v1.0.0-dev.4/patches-1.0.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.3"
+  "version": "1.0.0-dev.4"
 }
