@@ -8,7 +8,7 @@ agp = "9.1.0"
 annotation = "1.11.0"
 gson = "2.15.0"
 junit = "4.13.2"
-protoc = "4.36.2"
+protoc = "4.37.1"
 
 [libraries]
 morphe-patches-library = { module = "app.morphe:morphe-patches-library", version.ref = "morphe-patches-library" }
